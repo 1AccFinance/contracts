@@ -2,33 +2,69 @@
 pragma solidity ^0.8.30;
 
 contract Proxy {
-    address public implementation;
-    address public admin;
+    bytes32 private constant IMPLEMENTATION_SLOT = 0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc;
+    bytes32 private constant ADMIN_SLOT = 0xb53127684a568b3173ae13b9f8a6016e243e63b6e8ee1178d6a717850b5d6103;
 
     constructor(address _implementation, address _admin) {
-        implementation = _implementation;
-        admin = _admin;
+        _setImplementation(_implementation);
+        _setAdmin(_admin);
     }
 
-    function upgrade_to(address _new_implementation) external {
-        require(msg.sender == admin, "not admin");
-        implementation = _new_implementation;
+    function implementation() external view returns (address) {
+        return _getImplementation();
     }
 
-    function update_admin(address _new_admin) external {
-        require(msg.sender == admin, "not admin");
-        admin = _new_admin;
+    function admin() external view returns (address) {
+        return _getAdmin();
+    }
+
+    function upgrade_to(address newImplementation) external {
+        require(msg.sender == _getAdmin(), "Not admin");
+        _setImplementation(newImplementation);
+    }
+
+    function update_admin(address newAdmin) external {
+        require(msg.sender == _getAdmin(), "Not admin");
+        _setAdmin(newAdmin);
     }
 
     fallback() external payable {
-        _delegate(implementation);
+        _delegate(_getImplementation());
     }
 
     receive() external payable {
-        _delegate(implementation);
+        _delegate(_getImplementation());
     }
 
-    function _delegate(address impl) internal {
+    function _getImplementation() private view returns (address impl) {
+        bytes32 slot = IMPLEMENTATION_SLOT;
+        assembly {
+            impl := sload(slot)
+        }
+    }
+
+    function _setImplementation(address newImplementation) private {
+        bytes32 slot = IMPLEMENTATION_SLOT;
+        assembly {
+            sstore(slot, newImplementation)
+        }
+    }
+
+    function _getAdmin() private view returns (address adm) {
+        bytes32 slot = ADMIN_SLOT;
+        assembly {
+            adm := sload(slot)
+        }
+    }
+
+    function _setAdmin(address newAdmin) private {
+        bytes32 slot = ADMIN_SLOT;
+        assembly {
+            sstore(slot, newAdmin)
+        }
+    }
+
+    function _delegate(address impl) private {
         assembly {
             calldatacopy(0, 0, calldatasize())
             let result := delegatecall(gas(), impl, 0, calldatasize(), 0, 0)
