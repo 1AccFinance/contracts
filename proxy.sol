@@ -2,30 +2,54 @@
 pragma solidity ^0.8.30;
 
 contract Proxy {
-    address public implementation;
-    address public admin;
+    // EIP-1967 storage slots (避免存储冲突)
+    bytes32 private constant IMPLEMENTATION_SLOT = bytes32(uint256(keccak256("eip1967.proxy.implementation")) - 1);
+    bytes32 private constant ADMIN_SLOT = bytes32(uint256(keccak256("eip1967.proxy.admin")) - 1);
+
+    event Upgraded(address indexed newImplementation);
+    event AdminChanged(address previousAdmin, address newAdmin);
 
     constructor(address _implementation, address _admin) {
-        implementation = _implementation;
-        admin = _admin;
+        require(_implementation.code.length > 0, "Invalid implementation");
+        require(_admin != address(0), "Invalid admin");
+        _setImplementation(_implementation);
+        _setAdmin(_admin);
     }
 
-    function upgrade_to(address _new_implementation) external {
-        require(msg.sender == admin, "not admin");
-        implementation = _new_implementation;
+    modifier onlyAdmin() {
+        require(msg.sender == _admin(), "Proxy: caller is not admin");
+        _;
     }
 
-    function update_admin(address _new_admin) external {
-        require(msg.sender == admin, "not admin");
-        admin = _new_admin;
+    // 获取实现与管理员地址
+    function implementation() public view returns (address) {
+        return _implementation();
+    }
+
+    function admin() public view returns (address) {
+        return _admin();
+    }
+
+    // 升级逻辑合约
+    function upgradeTo(address newImplementation) external onlyAdmin {
+        require(newImplementation.code.length > 0, "Invalid implementation");
+        _setImplementation(newImplementation);
+        emit Upgraded(newImplementation);
+    }
+
+    // 更新管理员
+    function updateAdmin(address newAdmin) external onlyAdmin {
+        require(newAdmin != address(0), "Invalid admin");
+        emit AdminChanged(_admin(), newAdmin);
+        _setAdmin(newAdmin);
     }
 
     fallback() external payable {
-        _delegate(implementation);
+        _delegate(_implementation());
     }
 
     receive() external payable {
-        _delegate(implementation);
+        _delegate(_implementation());
     }
 
     function _delegate(address impl) internal {
@@ -36,6 +60,31 @@ contract Proxy {
             switch result
             case 0 { revert(0, returndatasize()) }
             default { return(0, returndatasize()) }
+        }
+    }
+
+    // 内部函数：设置实现和管理员地址
+    function _setImplementation(address newImplementation) private {
+        assembly {
+            sstore(IMPLEMENTATION_SLOT, newImplementation)
+        }
+    }
+
+    function _implementation() private view returns (address impl) {
+        assembly {
+            impl := sload(IMPLEMENTATION_SLOT)
+        }
+    }
+
+    function _setAdmin(address newAdmin) private {
+        assembly {
+            sstore(ADMIN_SLOT, newAdmin)
+        }
+    }
+
+    function _admin() private view returns (address adm) {
+        assembly {
+            adm := sload(ADMIN_SLOT)
         }
     }
 }
